@@ -241,6 +241,8 @@ input[type="search"] { -webkit-appearance: none; appearance: none; }
 .hint { margin: 0; font-size: 16px; color: var(--text-2); }
 .hint.warn { color: var(--brass); }
 .error-text { margin: 0; color: var(--coral); font-weight: 600; }
+.ask-bonus { display: grid; gap: 10px; } .ask-bonus + .ask-bonus { margin-top: 14px; }
+.ask-bonus h3 { margin: 0; font-size: 19px; }
 .note-pill { margin: 0; font-weight: 600; color: var(--mint); }
 .note-pill:empty { display: none; }
 .infos { display: flex; flex-direction: column; gap: 8px; }

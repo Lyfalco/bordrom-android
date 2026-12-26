@@ -119,7 +119,7 @@
       meal: 'none', mealDays: 0, mealExtra: 0,
       trips: [],
       fsc35: 0, fsc80: 0, night: 0, gallery: 0,
-      bonus: 0, carried: false, clothing: false, otherGross: 0, deductions: 0,
+      bonus: 0, bonusAsked: false, prevBonus: null, clothing: false, otherGross: 0, deductions: 0,
       // Sorularda düzenlenen görev: görev hesabı ya da maaşa eklenen görev
       solo: soloTrip(),
       placeQuery: '',
@@ -183,7 +183,10 @@
   const sickInUse = () => state.sick;
 
   function applyMonthDefaults() {
-    state.bonus = state.month === 5 || state.month === 9 ? engine.payroll.bonusHours : 0;
+    // Tam ikramiye Mayıs ve Eylül'de yatar; öbür aylarda son adımda sorulur
+    state.bonusAsked = state.month === 5 || state.month === 9;
+    state.bonus = state.bonusAsked ? engine.payroll.bonusHours : 0;
+    state.prevBonus = state.month === 6 || state.month === 10 ? 'full' : null;
     state.clothing = state.month === 10;
     state.holidayOff = new Set();
     state.extraHolidays = [];
@@ -421,7 +424,6 @@
     $('#g-grade').value = String(state.grade);
     $('#f-years').value = state.years;
     Object.entries(HOUR_FIELDS).forEach(([id, key]) => { $(`#${id}`).value = state[key] ? plain(state[key]).replace(/\./g, '') : ''; });
-    $('#f-carried').checked = state.carried;
     $('#f-clothing').checked = state.clothing;
     $('#f-other-gross').value = state.otherGross;
     $('#f-deductions').value = state.deductions;
@@ -705,18 +707,20 @@
     $('#hub-period').textContent = `${shortDay(k.first)} – ${shortDay(k.last)}`;
     const unpaid = state.leaves.filter((l) => l.unpaid).length, n = state.leaves.length;
     const ot = [[state.fsc35 + state.fsc80, 'mesai'], [state.night, 'gece'], [state.gallery, 'galeri']].filter((x) => x[0] > 0).map((x) => `${plain(x[0])} sa ${x[1]}`).join(' · ');
-    const ex = [state.bonus ? (state.bonus === engine.payroll.bonusHours ? 'Tam ikramiye' : 'Yarım ikramiye') : '', state.carried ? "geçen ayın ikramiye SGK'sı" : '',
-      state.clothing ? 'giyecek yardımı' : '', state.otherGross ? `ek ödeme ${tl(state.otherGross)}` : '', state.deductions ? `kesinti ${tl(state.deductions)}` : ''].filter(Boolean).join(' · ');
+    const bonusName = { none: 'yok', half: 'yarım', full: 'tam' };
+    const bonusText = [state.prevBonus ? `Geçen ay ${bonusName[state.prevBonus]}` : '', state.bonusAsked ? `Bu ay ${!state.bonus ? 'yok' : state.bonus === engine.payroll.bonusHours ? 'tam' : 'yarım'}` : ''].filter(Boolean).join(' · ');
+    const ex = [state.clothing ? 'giyecek yardımı' : '', state.otherGross ? `ek ödeme ${tl(state.otherGross)}` : '', state.deductions ? `kesinti ${tl(state.deductions)}` : ''].filter(Boolean).join(' · ');
     const rows = [
       ['m-leave', 'İzin', n ? `${n} gün${unpaid ? (unpaid === n ? ' ücretsiz' : ` (${unpaid} ücretsiz)`) : ''} · ${dayList(state.leaves.map((l) => l.date))}` : ''],
       ['m-sick', 'Rapor (hastalık)', state.sick.length ? `${state.sick.length} gün · ${dayList(state.sick)}` : ''],
       ['m-trips', 'Görev', state.trips.length ? `${state.trips.length} görev` : ''],
       ['m-overtime', 'Fazla mesai, gece, galeri', ot],
       ['m-meal', 'Yemek raporu', state.meal === 'all' ? 'Tüm dönem' : state.meal === 'custom' ? `${plain(state.mealDays)} gün` : ''],
-      ['m-extras', 'İkramiye, yardım, kesinti', ex],
+      ['m-extras', 'Giyecek yardımı, kesinti', ex],
+      ['m-bonus', 'İkramiye', bonusText],
     ];
-    const empty = (id) => (id === 'm-extras' && [5, 9].includes(state.month) ? 'Bu ay tam ikramiye ödenir, eklemek için dokun' : 'Yok');
-    $('#hub').innerHTML = rows.map(([id, title, text]) => row(`data-open="${id}"`, title, text || empty(id), text ? 'Değiştir' : '+ Ekle', !!text)).join('');
+    const empty = (id) => (id === 'm-bonus' ? 'Son adımda soracağız' : 'Yok');
+    $('#hub').innerHTML = rows.map(([id, title, text]) => row(`data-open="${id}"`, title, text || empty(id), text ? 'Değiştir' : id === 'm-bonus' ? 'Seç' : '+ Ekle', !!text)).join('');
   }
 
   function renderSick() {
@@ -741,8 +745,23 @@
     $('#meal-total').textContent = r ? `${plain(r.mealReportDays)} gün × ${tl(r.mealReportDaily)} = ${tl(r.mealReportNet)}` : '';
   }
 
+  /** Son adım: geçen ayın ve bu ayın ikramiyesi */
   function renderBonus() {
-    $$('#f-bonus .opt').forEach((b) => b.setAttribute('aria-checked', String(num(b.dataset.bonus) === state.bonus)));
+    const prevMonth = MONTHS[(state.month + 10) % 12], h = engine.hourlyWage(+state.grade), pr = engine.payroll;
+    $('#prev-bonus-title').textContent = `Geçen ay (${prevMonth}) ikramiye yattı mı?`;
+    $('#bonus-title').textContent = `Bu ay (${MONTHS[state.month - 1]}) ikramiye var mı?`;
+    $$('[data-prev-bonus]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.prevBonus === state.prevBonus)));
+    $$('#f-bonus [data-bonus]').forEach((b) => b.setAttribute('aria-checked', String(state.bonusAsked && num(b.dataset.bonus) === state.bonus)));
+    let prev = '';
+    if (state.prevBonus === 'half') prev = `SGK ve işsizlik kesintisi (${tl(r2(r2(pr.halfBonusHours * h) * 0.15))}) bu ayın maaşından yapılır.`;
+    else if (state.prevBonus === 'full') prev = "Tam ikramiyenin SGK'sı geçen ay kesildi, bu ayı etkilemez.";
+    else if (!state.prevBonus && state.month === 1) prev = "Aralık'ta yatan ilave tediye yarım ikramiyedir.";
+    $('#prev-bonus-info').textContent = prev;
+    let now = '';
+    if (state.bonusAsked && state.bonus) {
+      now = `Brüt ${tl(r2(state.bonus * h))}. ${state.bonus === pr.bonusHours ? "Maaşla aynı bordroda, SGK'sı bu ay kesilir." : "Maaştan sonra yatar, SGK'sı gelecek ay kesilir."}`;
+    }
+    $('#bonus-info').textContent = now;
   }
 
   // MARK: Görev tarih seçici (uygulamadaki gibi: gidiş gününe dokun, ardından dönüş sorulur)
@@ -1032,7 +1051,7 @@
   // MARK: Sihirbaz
 
   const FLOWS = {
-    maas: { label: 'Maaş hesabı', steps: ['m-title', 'm-schedule', 'm-grade', 'm-start', 'm-bracket', 'm-hub'] },
+    maas: { label: 'Maaş hesabı', steps: ['m-title', 'm-schedule', 'm-grade', 'm-start', 'm-bracket', 'm-hub', 'm-bonus'] },
     gorev: { label: 'Görev hesabı', steps: ['g-title', 'g-schedule', 'g-grade', 'g-start', 'g-dest', 'g-place', 'g-dates', 'g-sunday', 'g-hotel', 'g-travel', 'g-extra', 'g-night'] },
   };
 
@@ -1058,7 +1077,8 @@
     'm-sick': renderSick,
     'm-meal': renderMeal,
     'm-trips': renderTrips,
-    'm-extras': () => { syncInputs(); renderBonus(); },
+    'm-extras': syncInputs,
+    'm-bonus': renderBonus,
     'g-title': renderTitles,
     'g-schedule': renderSchedules,
     'g-grade': renderTax,
@@ -1092,6 +1112,9 @@
     },
     'm-bracket': taxProblem,
     'm-hub': () => (state.trips.some((t) => tripProblems(t).length) ? [{ el: $('[data-open="m-trips"]'), msg: 'Bir görev bu döneme uymuyor; Görev satırından düzelt ya da sil.' }] : []),
+    'm-bonus': () => (sub ? [] : [].concat(
+      state.prevBonus ? [] : [{ el: $('[data-prev-bonus]'), msg: 'Geçen ay için seç: Yatmadı, Yarım ya da Tam.' }],
+      state.bonusAsked ? [] : [{ el: $('#f-bonus [data-bonus]'), msg: 'Bu ay için seç: Yok, Yarım ya da Tam.' }])),
     'm-trips': () => state.trips.flatMap((t, idx) => {
       const p = tripProblems(t);
       return p.length ? [{ el: $(`[data-action="edit-trip"][data-trip="${t.id}"]`), msg: `Görev ${idx + 1}: ${p.join(', ')}.` }] : [];
@@ -1148,13 +1171,19 @@
     if (inTrip()) t = sub === 'g-night' ? 'Görevi maaşa ekle' : 'Devam';
     else if (sub) {
       const n = id === 'm-leave' ? state.leaves.length : id === 'm-sick' ? state.sick.length : 0;
-      t = n ? `Tamam · ${n} gün` : id === 'm-leave' ? 'İzin yok, tamam' : id === 'm-sick' ? 'Rapor yok, tamam' : 'Tamam';
+      t = id === 'm-holidays' || id === 'm-bracket' ? 'Tamam' : n ? `Tamam · ${n} gün, menüye dön` : 'Tamam, menüye dön';
     } else if (id === 'm-start' || id === 'g-start') t = state.guest ? 'Devam' : 'Bilgilerim doğru';
     else if (stepIndex === steps().length - 1) t = flow === 'maas' ? 'Maaşı hesapla' : 'Harcırahı hesapla';
     $('#wiz-next-label').textContent = t;
   }
 
+  // Hızlı çift dokunuşta ikinci dokunuş yeni açılan soruya sayılmaz (menü atlanıyordu)
+  let shownAt = -1e6, leaving = -1e6;
+  const tooSoon = () => performance.now() - shownAt < 450 || performance.now() - leaving < 1500;
+  const goBack = () => { leaving = performance.now(); history.back(); };
+
   function showStep(back = false) {
+    shownAt = performance.now(); leaving = -1e6;
     const id = currentStep();
     $$('#form .q').forEach((q) => { q.hidden = q.dataset.step !== id; });
     const q = $(`#form .q[data-step="${id}"]`);
@@ -1180,14 +1209,14 @@
   function openSub(id) { sub = id; remember('wizard'); showStep(); }
 
   function move(dir) {
-    if (dir < 0) { if (history.state && history.state.s === session && history.state.n > 0) history.back(); else goHome(); return; }
+    if (dir < 0) { if (history.state && history.state.s === session && history.state.n > 0) goBack(); else goHome(); return; }
     if (inTrip()) {
       let k = TRIP_STEPS.indexOf(sub) + 1;
       while (k < TRIP_STEPS.length && SKIP[TRIP_STEPS[k]] && SKIP[TRIP_STEPS[k]]()) k += 1;
       if (k >= TRIP_STEPS.length) saveTrip(); else openSub(TRIP_STEPS[k]);
       return;
     }
-    if (sub) { history.back(); return; }
+    if (sub) { goBack(); return; }
     let i = stepIndex + dir;
     while (i < steps().length && SKIP[steps()[i]] && SKIP[steps()[i]]()) i += 1;
     if (i >= steps().length) { finish(); return; }
@@ -1377,7 +1406,6 @@
       case 'f-grade': case 'g-grade': state.grade = el.value; break;
       case 'f-years': state.years = el.value; break;
       case 'leave-hours-sel': state.hourlyHours = num(el.value) || 0.5; break;
-      case 'f-carried': state.carried = el.checked; break;
       case 'f-clothing': state.clothing = el.checked; break;
       case 'f-other-gross': state.otherGross = num(el.value); break;
       case 'f-deductions': state.deductions = num(el.value); break;
@@ -1403,7 +1431,7 @@
   }
 
   function onClick(e) {
-    const btn = e.target.closest('[data-sample], [data-open], [data-hf], [data-action], [data-rate], [data-meal], [data-bonus], [data-goto], [data-num-for], [data-title], [data-schedule], [data-dest], [data-place], [data-yes], [data-cal], [data-meal-cut], [data-leave-pay], [data-leave-open], [data-leave-kind], [data-leave-paid], [data-leave-part], [data-tday], [data-tphase], [data-tnav], [data-sunday]');
+    const btn = e.target.closest('[data-sample], [data-open], [data-hf], [data-action], [data-rate], [data-meal], [data-bonus], [data-prev-bonus], [data-goto], [data-num-for], [data-title], [data-schedule], [data-dest], [data-place], [data-yes], [data-cal], [data-meal-cut], [data-leave-pay], [data-leave-open], [data-leave-kind], [data-leave-paid], [data-leave-part], [data-tday], [data-tphase], [data-tnav], [data-sunday]');
     if (!btn || btn.disabled) return;
     const s = state.solo;
     const d = btn.dataset;
@@ -1437,7 +1465,8 @@
       return;
     }
     if (d.meal) { state.meal = d.meal; if (d.meal === 'custom' && !state.mealDays) state.mealDays = 4; renderMeal(); return; }
-    if (d.bonus) { state.bonus = num(d.bonus); renderBonus(); return; }
+    if (d.bonus) { state.bonus = num(d.bonus); state.bonusAsked = true; renderBonus(); showError('#form-error', ''); return; }
+    if (d.prevBonus) { state.prevBonus = d.prevBonus; renderBonus(); showError('#form-error', ''); return; }
     if (d.title) { state.title = d.title; renderTitles(); return; }
     if (d.schedule) { state.schedule = d.schedule; renderSchedules(); return; }
     if (d.dest) { s.destination = d.dest; renderDests(); return; }
@@ -1493,7 +1522,7 @@
       case 'hol-more': holShowAll = !holShowAll; renderHolidaysHome(); break;
       case 'scroll': e.preventDefault(); $(btn.getAttribute('href')).scrollIntoView({ behavior: 'smooth' }); break;
       case 'start': startFlow(d.flow); break;
-      case 'prev': move(-1); break;
+      case 'prev': if (!tooSoon()) move(-1); break;
       case 'remove-leave': state.leaves = state.leaves.filter((l) => String(l.id) !== d.id); renderLeaveStep(); break;
       case 'month': {
         const o = monthOrder(), m = o[o.indexOf(state.month) + num(d.delta)];
@@ -1538,7 +1567,7 @@
       mealReportDaysOverride: state.meal === 'custom' ? state.mealDays : null, mealReportExtraDays: state.mealExtra,
       fsc35Hours: state.fsc35, fsc80Hours: state.fsc80, nightHours: state.night, galleryHours: state.gallery, weekendTravelHours: 0,
       bonusHours: state.bonus, clothingAid: state.clothing ? engine.payroll.clothingAid : 0,
-      deferredBonusSSKBase: state.carried ? r2(engine.payroll.halfBonusHours * hourly) : 0,
+      deferredBonusSSKBase: state.prevBonus === 'half' ? r2(engine.payroll.halfBonusHours * hourly) : 0,
       otherDeductions: state.deductions, otherGross: state.otherGross, taskMealNet: 0, taskPrimNet: 0,
     };
     engine.applyAbsences(i);
@@ -1561,6 +1590,7 @@
 
   function onSubmit(e) {
     e.preventDefault();
+    if (tooSoon()) return;
     next();
   }
 
@@ -1649,17 +1679,17 @@
         : `Gelir vergisi, %${pct(c.rate)} diliminin başından hesaplandı. Yıl içinde biriken matrahın dilim sınırına yakınsa vergi biraz daha yüksek çıkabilir; kesin sonuç için matrahı elle gir.`);
       if (c.r.bracketRate > c.rate) notes.push(`Bu ayla birlikte %${pct(c.r.bracketRate)} dilimine geçiyorsun.`);
     }
-    if (!c.r.taxYearKnown) notes.push(`${c.year} vergi dilimleri henüz açıklanmadı; son bilinen yılın dilimleriyle tahmin edildi.`);
+    if (!c.r.taxYearKnown) notes.push(`${c.year} vergi dilimleri henüz açıklanmadı; dilim sınırları tahmini.`);
     if (c.r.bonusDeferred) notes.push('Yarım ikramiye maaştan sonra yatar; SGK ve işsizlik kesintisi gelecek ayın maaşından yapılır.');
     c.trips.results.forEach((t, k) => t.notes.forEach((n) => notes.push(`Görev ${k + 1}: ${n}`)));
     return notes;
   }
 
-  const resultActions = `<section class="notice">
+  const resultActions = () => `<section class="notice">
         <p>Bu sonuç yalnızca bu sekmede duruyor. Sayfayı kapatınca silinir; saklamak için yukarıdan PDF indir.</p>
         <div class="result-actions">
           <button type="button" class="btn glass sm" data-action="home">Ana sayfa</button>
-          <button type="button" class="btn glass sm" data-action="edit">Cevapları düzenle</button>
+          <button type="button" class="btn glass sm" data-action="edit">${flow === 'maas' ? 'Menüye dön, ekle' : 'Cevapları düzenle'}</button>
         </div>
       </section>`;
 
@@ -1740,7 +1770,7 @@
       ${extras}
       ${tripsHTML}
       ${notes.length ? `<section class="card side"><h2>Notlar</h2><ul class="notes">${notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul></section>` : ''}
-      ${resultActions}`;
+      ${resultActions()}`;
   }
 
   function soloRange(m) {
@@ -1771,7 +1801,7 @@
       ${pdfButton}
       ${notes.length ? `<section class="card side"><h2>Notlar</h2><ul class="notes">${notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul></section>` : ''}
       <section class="card side"><h2>Maaşına etkisi</h2><p>Görev primi, görevde yemek ve fazla mesai, dönüşün düştüğü ayın maaşıyla bordrodan ödenir. Gündelik, otel ve yol banka ile ayrıca yatar. Bu görevle birlikte maaşını görmek için ana sayfadan Maaş hesapla'yı seç.</p></section>
-      ${resultActions}`;
+      ${resultActions()}`;
   }
 
   // MARK: PDF (tarayıcının yazdır → PDF olarak kaydet)
@@ -1930,7 +1960,7 @@
     if (!state.grade || taxRate() == null) return null;
     try {
       if (flow === 'maas' && !inTrip()) {
-        if (currentStep() !== 'm-hub' && (!sub || sub === 'm-holidays' || sub === 'm-bracket')) return null;
+        if (!['m-hub', 'm-bonus'].includes(currentStep()) && (!sub || sub === 'm-holidays' || sub === 'm-bracket')) return null;
         const c = compute(true);
         return { label: 'Tahmini yatacak', v: c.r.totalPaid + c.trips.harcirah };
       }

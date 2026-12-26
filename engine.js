@@ -91,7 +91,7 @@
   const TRANSPORT_KINDS = { ucak: 'Uçak', otobus: 'Otobüs', tren: 'Tren', taksi: 'Taksi', ozelArac: 'Özel araç', diger: 'Diğer' };
 
   const DEFAULT_PAYROLL = {
-    socialAid: 5551.84, clothingAid: 3899.69, minWageGross: 33030, sskCeiling: 297270, serviceCoef: 0.06413,
+    socialAid: 5551.84, clothingAid: 3899.69, minWageGross: 33030, sskCeiling: 297270, serviceYearly: 26.91,
     unionHours: 4, sskEmployer: 0.2175, issEmployer: 0.02, bonusHours: 225, halfBonusHours: 97.5,
   };
 
@@ -109,13 +109,13 @@
     /** Vergi yılının tablosu: tam eşleşme yoksa son bilinen yıl (tahmin) */
     function taxTable(year) {
       const years = rates.taxYears;
-      if (year == null || !years || !years.length) return { brackets: tax.brackets, minWageGross: pr.minWageGross, known: true };
+      if (year == null || !years || !years.length) return { brackets: tax.brackets, minWageGross: pr.minWageGross, sskCeiling: pr.sskCeiling, known: true };
       const exact = years.find((t) => t.year === year);
-      if (exact) return { brackets: exact.brackets, minWageGross: exact.minWageGross, known: true };
+      if (exact) return { brackets: exact.brackets, minWageGross: exact.minWageGross, sskCeiling: exact.sskCeiling || pr.sskCeiling, known: exact.estimated !== true };
       const sorted = years.slice().sort((a, b) => a.year - b.year);
       const before = sorted.filter((t) => t.year < year);
       const t = before.length ? before[before.length - 1] : sorted[0];
-      return { brackets: t.brackets, minWageGross: t.minWageGross, known: false };
+      return { brackets: t.brackets, minWageGross: t.minWageGross, sskCeiling: t.sskCeiling || pr.sskCeiling, known: false };
     }
 
     function cumulativeTax(x, year) {
@@ -181,7 +181,7 @@
       add('Gece primi %20', `${plain(i.nightHours)} sa`, i.nightHours * h * 0.20);
       add('Galeri %10', `${plain(i.galleryHours)} sa`, i.galleryHours * h * 0.10);
       add('Sosyal yardım', '', i.socialAid);
-      add('Hizmet zammı', `${i.serviceYears} yıl`, i.serviceYears * h * pr.serviceCoef);
+      add('Hizmet zammı', `${i.serviceYears} yıl`, i.serviceYears * pr.serviceYearly * h / hourlyWage(i.grade));
       add('Fark', '', i.otherGross);
       const gross = r2(earnings.reduce((s, l) => s + l.amount, 0));
 
@@ -208,7 +208,7 @@
       if (bonusGross > 0 && !deferred) taxBonus(i.priorCumulative);
 
       const carried = Math.max(0, i.deferredBonusSSKBase || 0);
-      const sskBase = r2(Math.min(gross + i.clothingAid + (deferred ? 0 : bonusGross) + carried, pr.sskCeiling));
+      const sskBase = r2(Math.min(gross + i.clothingAid + (deferred ? 0 : bonusGross) + carried, table.sskCeiling));
       const sskW = r2(sskBase * tax.sgkEmployee);
       const issW = r2(sskBase * tax.unemployment);
       const union = r2(h * pr.unionHours);

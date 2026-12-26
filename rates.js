@@ -1,7 +1,7 @@
 window.BORDROM_RATES = {
- "version": "2026.2",
+ "version": "2026.3",
  "year": 2026,
- "source": "Kocaeli BŞB Şehirlerarası Yolcu Taşıma Fiyat Listesi (06.07.2026); TİS tutarları; 10928 sayılı Cumhurbaşkanı Kararı",
+ "source": "Kocaeli BŞB Şehirlerarası Yolcu Taşıma Fiyat Listesi (06.07.2026); TİS tutarları; 10928 sayılı Cumhurbaşkanı Kararı; Türk Harb-İş 2027 Ocak cetveli",
  "foreign": [
   {
    "id": "ABD",
@@ -977,7 +977,7 @@ window.BORDROM_RATES = {
   "clothingAid": 3899.69,
   "minWageGross": 33030,
   "sskCeiling": 297270,
-  "serviceCoef": 0.06413,
+  "serviceYearly": 26.91,
   "unionHours": 4,
   "sskEmployer": 0.2175,
   "issEmployer": 0.02,
@@ -1087,6 +1087,34 @@ window.BORDROM_RATES = {
     },
     {
      "upTo": 5300000,
+     "rate": 0.35
+    },
+    {
+     "upTo": null,
+     "rate": 0.4
+    }
+   ]
+  },
+  {
+   "year": 2027,
+   "minWageGross": 42966,
+   "sskCeiling": 386694,
+   "estimated": true,
+   "brackets": [
+    {
+     "upTo": 242877,
+     "rate": 0.15
+    },
+    {
+     "upTo": 511320,
+     "rate": 0.2
+    },
+    {
+     "upTo": 1917450,
+     "rate": 0.27
+    },
+    {
+     "upTo": 6774990,
      "rate": 0.35
     },
     {
